@@ -38,7 +38,7 @@ jobs:
         with:
           version: "0.21.7"
           verb: call
-          module: github.com/stuttgart-things/blueprints/kubernetes-microservice@v1.71.0
+          module: github.com/stuttgart-things/blueprints/kubernetes-microservice@v1.85.0
           args: >-
             bake-image
             --src .
@@ -54,7 +54,7 @@ jobs:
         with:
           version: "0.21.7"
           verb: call
-          module: github.com/stuttgart-things/blueprints/kubernetes-microservice@v1.71.0
+          module: github.com/stuttgart-things/blueprints/kubernetes-microservice@v1.85.0
           args: >-
             scan-image
             --image-ref ttl.sh/stuttgart-things/sops-secrets-operator:${{ steps.meta.outputs.commit }}
