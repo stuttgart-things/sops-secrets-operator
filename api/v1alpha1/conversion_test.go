@@ -125,6 +125,25 @@ func TestSopsSecretConversion_FromHubRejectsObjectSource(t *testing.T) {
 	}
 }
 
+func TestSopsSecretConversion_FromHubRejectsFile(t *testing.T) {
+	hub := &sopsv1alpha2.SopsSecret{
+		Spec: sopsv1alpha2.SopsSecretSpec{
+			Source: sopsv1alpha2.SourceRef{
+				SourceRef: sopsv1alpha2.SourceKindRef{
+					Kind: sopsv1alpha2.SourceKindGitRepository,
+					Name: "repo",
+				},
+				Path: "terraform.tfvars.enc.json",
+			},
+			File: &sopsv1alpha2.FileMapping{Key: "terraform.tfvars.json"},
+		},
+	}
+	dst := &sopsv1alpha1.SopsSecret{}
+	if err := dst.ConvertFrom(hub); err == nil {
+		t.Fatalf("expected error converting a spec.file Hub down to v1alpha1; got nil")
+	}
+}
+
 func TestSopsSecretManifestConversion_Roundtrip(t *testing.T) {
 	src := &sopsv1alpha1.SopsSecretManifest{
 		ObjectMeta: metav1.ObjectMeta{Name: "tls", Namespace: "apps"},

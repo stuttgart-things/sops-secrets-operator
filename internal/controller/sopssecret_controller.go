@@ -121,15 +121,22 @@ func (r *SopsSecretReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return r.failStatus(ctx, &ss, sopsv1alpha2.ConditionDecrypted, "DecryptFailed", err.Error())
 	}
 
-	flat, err := transform.ParseFlatYAML(plaintext)
-	if err != nil {
-		t.Fail(StageDecrypt, err)
-		return r.failStatus(ctx, &ss, sopsv1alpha2.ConditionDecrypted, "ParseFailed", err.Error())
-	}
-	data, err := transform.ApplyMapping(flat, convertSpecDataMappings(ss.Spec.Data))
-	if err != nil {
-		t.Fail(StageDecrypt, err)
-		return r.failStatus(ctx, &ss, sopsv1alpha2.ConditionDecrypted, "MappingFailed", err.Error())
+	var data map[string][]byte
+	if f := ss.Spec.File; f != nil {
+		// Whole-file mode: no parsing, so nested files (lists, maps) are
+		// fine; the decrypted bytes land under one key as sops emits them.
+		data = transform.WholeFile(plaintext, f.Key)
+	} else {
+		flat, err := transform.ParseFlatYAML(plaintext)
+		if err != nil {
+			t.Fail(StageDecrypt, err)
+			return r.failStatus(ctx, &ss, sopsv1alpha2.ConditionDecrypted, "ParseFailed", err.Error())
+		}
+		data, err = transform.ApplyMapping(flat, convertSpecDataMappings(ss.Spec.Data))
+		if err != nil {
+			t.Fail(StageDecrypt, err)
+			return r.failStatus(ctx, &ss, sopsv1alpha2.ConditionDecrypted, "MappingFailed", err.Error())
+		}
 	}
 	setCondition(&ss.Status.Conditions, sopsv1alpha2.ConditionDecrypted, metav1.ConditionTrue, "Decrypted", "decryption + mapping ok, "+describeKeyOrigin(keyOrigin))
 

@@ -83,6 +83,13 @@ func ApplyMapping(source map[string]string, mappings []DataMapping) (map[string]
 	return out, nil
 }
 
+// WholeFile puts the decrypted file, unchanged, under one Secret data key
+// (SopsSecret spec.file). No parsing: the file may be nested JSON/YAML,
+// dotenv or binary -- whatever sops decrypted is what the Secret holds.
+func WholeFile(plaintext []byte, key string) map[string][]byte {
+	return map[string][]byte{key: plaintext}
+}
+
 // HashSecretData returns a deterministic SHA-256 over the Secret data map.
 // Keys are sorted so the hash is stable across runs.
 func HashSecretData(data map[string][]byte) string {

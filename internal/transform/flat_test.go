@@ -91,3 +91,14 @@ func TestHashSecretDataIsDeterministic(t *testing.T) {
 		t.Fatal("hash must change when values change")
 	}
 }
+
+func TestWholeFileKeepsNestedContent(t *testing.T) {
+	in := []byte(`{"secret_engines":[{"path":"apps","type":"kv-v2"}],"kv_policies":[]}`)
+	got := WholeFile(in, "terraform.tfvars.json")
+	if len(got) != 1 {
+		t.Fatalf("want exactly one key, got %d", len(got))
+	}
+	if string(got["terraform.tfvars.json"]) != string(in) {
+		t.Fatalf("content changed: %q", got["terraform.tfvars.json"])
+	}
+}

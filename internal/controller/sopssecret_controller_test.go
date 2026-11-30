@@ -164,5 +164,48 @@ var _ = Describe("SopsSecret Controller", func() {
 			err := k8sClient.Create(ctx, bad)
 			Expect(err).To(HaveOccurred())
 		})
+
+		It("rejects a SopsSecret with both data and file", func() {
+			name := uniqueName("ss-both")
+			bad := &sopsv1alpha2.SopsSecret{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+				Spec: sopsv1alpha2.SopsSecretSpec{
+					Source: sopsv1alpha2.SourceRef{
+						SourceRef: sopsv1alpha2.SourceKindRef{
+							Kind: sopsv1alpha2.SourceKindGitRepository,
+							Name: "r",
+						},
+						Path: "x.yaml",
+					},
+					Data: []sopsv1alpha2.DataMapping{{Key: "A", From: "a"}},
+					File: &sopsv1alpha2.FileMapping{Key: "x.yaml"},
+				},
+			}
+			err := k8sClient.Create(ctx, bad)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("exactly one of spec.data or spec.file"))
+		})
+
+		It("accepts a SopsSecret with file only, and rejects a file key with a slash", func() {
+			ok := &sopsv1alpha2.SopsSecret{
+				ObjectMeta: metav1.ObjectMeta{Name: uniqueName("ss-file-ok"), Namespace: namespace},
+				Spec: sopsv1alpha2.SopsSecretSpec{
+					Source: sopsv1alpha2.SourceRef{
+						SourceRef: sopsv1alpha2.SourceKindRef{
+							Kind: sopsv1alpha2.SourceKindGitRepository,
+							Name: "r",
+						},
+						Path: "x.json",
+					},
+					File: &sopsv1alpha2.FileMapping{Key: "terraform.tfvars.json"},
+				},
+			}
+			Expect(k8sClient.Create(ctx, ok)).To(Succeed())
+
+			bad := ok.DeepCopy()
+			bad.ObjectMeta = metav1.ObjectMeta{Name: uniqueName("ss-file-bad"), Namespace: namespace}
+			bad.Spec.File = &sopsv1alpha2.FileMapping{Key: "a/b"}
+			Expect(k8sClient.Create(ctx, bad)).NotTo(Succeed())
+		})
 	})
 })
