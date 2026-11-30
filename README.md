@@ -52,7 +52,7 @@ source:
 
 - **`GitRepository`** — connection to a Git repo: URL, branch or pinned revision, poll interval, and either HTTP basic or SSH auth.
 - **`ObjectSource`** — connection to an HTTPS URL or S3-compatible bucket (MinIO / Ceph / R2 / AWS S3). HTTPS mode caches the object via `ETag` / `If-None-Match`; bucket mode validates reachability + auth and fetches per-key on read. Auth: `bearer`, `basic` (HTTPS); `s3` (access keys, bucket); `none` for public.
-- **`SopsSecret`** — **mapping mode**: source file is a SOPS-encrypted flat key/value YAML. `spec.data[]` explicitly picks source keys and renames them into target Secret `data` keys. Unknown keys in the file are dropped; missing declared keys fail-closed.
+- **`SopsSecret`** — **mapping mode**: source file is a SOPS-encrypted flat key/value YAML. `spec.data[]` explicitly picks source keys and renames them into target Secret `data` keys. Unknown keys in the file are dropped; missing declared keys fail-closed. **Whole-file mode** (`spec.file.key`, instead of `spec.data`): the decrypted file lands unchanged under one key — for nested files (a `terraform.tfvars.json` with lists and maps, a kubeconfig, a config file).
 - **`SopsSecretManifest`** — **pass-through mode**: source file *is* a SOPS-encrypted `kind: Secret` manifest. The decrypted manifest is applied directly, but namespace is overridden authoritatively by the CR.
 - **`InlineSopsSecret`** — **no source**: the SOPS-encrypted payload lives inside the CR (`spec.encryptedYAML`). Same Mapping / Manifest semantics via `spec.mode`. Access control is RBAC on the CR itself — anyone who can `create inlinesopssecrets` in a namespace can decrypt anything the operator has keys for.
 
@@ -173,6 +173,35 @@ Use when your SOPS file is a flat key/value YAML and you want explicit control o
 - `spec.data[]` declares every target key; unknown source keys are dropped.
 - Missing declared source keys fail the reconcile (fail-closed).
 - Changing a `data[]` entry between reconciles removes the old key and adds the new one.
+
+### `SopsSecret` — whole file under one key
+
+Use when the SOPS file is not flat key/value — a `terraform.tfvars.json` with lists and maps, a kubeconfig, an application config — and the consumer wants it as a file.
+
+- `spec.file.key` instead of `spec.data[]`; exactly one of the two (CRD validation).
+- No parsing: the decrypted file (as sops emits it, without the `sops` metadata) is the value of that one key. Nested content, dotenv and binary files are fine.
+- Mount the Secret as a volume to get the file, e.g. `-var-file=/secrets/terraform.tfvars.json` for Terraform.
+- v1alpha2 only: converting such a CR to v1alpha1 is refused, as for an `ObjectSource`-backed one.
+
+```yaml
+apiVersion: sops.stuttgart-things.com/v1alpha2
+kind: SopsSecret
+metadata:
+  name: vault-secrets-tfvars
+  namespace: platform
+spec:
+  source:
+    sourceRef:
+      kind: GitRepository
+      name: platform-secrets
+    path: terraform/vault-secrets/terraform.tfvars.sops.json
+  decryption:
+    keyRef:
+      name: sops-age-key
+      key: age.agekey
+  file:
+    key: terraform.tfvars.json
+```
 
 ### `SopsSecretManifest` — pass-through k8s Secret
 

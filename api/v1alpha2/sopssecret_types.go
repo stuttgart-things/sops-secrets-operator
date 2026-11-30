@@ -67,8 +67,24 @@ type DataMapping struct {
 	From string `json:"from"`
 }
 
-// SopsSecretSpec describes a mapping from a SOPS-encrypted flat key/value
-// YAML file into a k8s Secret.
+// FileMapping writes the WHOLE decrypted file, unchanged, into one key of
+// the target Secret. For files that are not flat key/value -- a
+// terraform.tfvars.json with lists and maps, a kubeconfig, a config file --
+// where data[] cannot apply (it only maps top-level scalars).
+type FileMapping struct {
+	// Key is the target Secret data key that receives the decrypted file,
+	// e.g. terraform.tfvars.json.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+$`
+	Key string `json:"key"`
+}
+
+// SopsSecretSpec describes how a SOPS-encrypted file becomes a k8s Secret:
+// selected keys of a flat key/value file (data), or the whole decrypted
+// file under one key (file). Exactly one of the two.
+// +kubebuilder:validation:XValidation:rule="(has(self.data) && size(self.data) > 0) != has(self.file)",message="exactly one of spec.data or spec.file must be set"
 type SopsSecretSpec struct {
 	// +kubebuilder:validation:Required
 	Source SourceRef `json:"source"`
@@ -87,8 +103,15 @@ type SopsSecretSpec struct {
 	// +optional
 	Target MappingTarget `json:"target,omitempty"`
 
-	// +kubebuilder:validation:MinItems=1
-	Data []DataMapping `json:"data"`
+	// Data maps keys of a flat key/value file into the target Secret.
+	// Mutually exclusive with file.
+	// +optional
+	Data []DataMapping `json:"data,omitempty"`
+
+	// File writes the whole decrypted file into one target key, for files
+	// that are not flat key/value. Mutually exclusive with data.
+	// +optional
+	File *FileMapping `json:"file,omitempty"`
 }
 
 // SopsSecretStatus is the observed state of the SopsSecret.
@@ -130,8 +153,8 @@ const (
 // +kubebuilder:printcolumn:name="Applied",type=string,JSONPath=".status.conditions[?(@.type==\"Applied\")].status"
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 
-// SopsSecret decrypts a SOPS-encrypted flat key/value file and maps selected
-// keys into a target Kubernetes Secret.
+// SopsSecret decrypts a SOPS-encrypted file into a target Kubernetes Secret:
+// selected keys of a flat key/value file, or the whole file under one key.
 type SopsSecret struct {
 	metav1.TypeMeta `json:",inline"`
 	// +optional

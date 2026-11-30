@@ -13,6 +13,7 @@ package controller
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -69,6 +70,9 @@ var _ = Describe("Git-sourced happy paths (envtest)", func() {
 		GinkgoHelper()
 		age := testutil.GenerateAge(GinkgoT())
 		ct := testutil.EncryptYAML(GinkgoT(), age.PublicKey, plaintext)
+		if strings.HasSuffix(filePath, ".json") {
+			ct = testutil.EncryptJSON(GinkgoT(), age.PublicKey, plaintext)
+		}
 
 		repoDir := filepath.Join(GinkgoT().TempDir(), prefix+"-repo")
 		localRepo, _ := testutil.InitGitRepo(GinkgoT(), repoDir, map[string][]byte{
@@ -173,6 +177,45 @@ var _ = Describe("Git-sourced happy paths (envtest)", func() {
 			Expect(target.Data).To(HaveKey("API_TOKEN"))
 			Expect(target.Data).NotTo(HaveKey("DB_PASSWORD"))
 			Expect(string(target.Data["API_TOKEN"])).To(Equal("xyz"))
+		})
+
+		It("spec.file puts the whole decrypted file, nested content included, under one key", func() {
+			prefix := uniq("ss-file")
+			// A terraform.tfvars.json: lists and maps, which data[] refuses.
+			plain := []byte(`{"secret_engines":[{"path":"apps","type":"kv-v2"}],"kv_policies":[{"name":"read","paths":["apps/*"]}]}`)
+			fx := newGitFixture(prefix, "terraform.tfvars.enc.json", plain)
+
+			cr := &sopsv1alpha2.SopsSecret{
+				ObjectMeta: metav1.ObjectMeta{Name: prefix, Namespace: namespace},
+				Spec: sopsv1alpha2.SopsSecretSpec{
+					Source: gitSourceRef(fx.repoCRRef, "terraform.tfvars.enc.json"),
+					Decryption: &sopsv1alpha2.DecryptionSpec{
+						KeyRef: sopsv1alpha2.SecretKeyRef{Name: fx.keyRef, Key: "age.agekey"},
+					},
+					File: &sopsv1alpha2.FileMapping{Key: "terraform.tfvars.json"},
+				},
+			}
+			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
+
+			reconr := &SopsSecretReconciler{
+				Client:   k8sClient,
+				Scheme:   k8sClient.Scheme(),
+				Registry: fx.registry,
+			}
+			for range 2 {
+				_, err := reconr.Reconcile(ctx, reconcile.Request{
+					NamespacedName: types.NamespacedName{Namespace: namespace, Name: prefix},
+				})
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			target := &corev1.Secret{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: namespace, Name: prefix}, target)).To(Succeed())
+			Expect(target.Data).To(HaveLen(1))
+			Expect(target.Data).To(HaveKey("terraform.tfvars.json"))
+			// sops re-emits the JSON (indentation), so compare content, not bytes;
+			// and no sops metadata may be left in it.
+			Expect(target.Data["terraform.tfvars.json"]).To(MatchJSON(plain))
 		})
 
 		It("refuses a pre-existing un-owned Secret, then adopts it when target.adopt=true", func() {

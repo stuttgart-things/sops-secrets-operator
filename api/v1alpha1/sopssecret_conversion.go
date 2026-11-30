@@ -52,14 +52,17 @@ func (src *SopsSecret) ConvertTo(dstRaw conversion.Hub) error {
 }
 
 // ConvertFrom converts the Hub version back to v1alpha1. Rejects Hub
-// objects whose sourceRef.kind isn't GitRepository, since v1alpha1 has
-// no way to represent a non-Git source.
+// objects whose sourceRef.kind isn't GitRepository, or that use spec.file,
+// since v1alpha1 has no way to represent either.
 func (dst *SopsSecret) ConvertFrom(srcRaw conversion.Hub) error {
 	src := srcRaw.(*v1alpha2.SopsSecret)
 	if src.Spec.Source.SourceRef.Kind != "" &&
 		src.Spec.Source.SourceRef.Kind != v1alpha2.SourceKindGitRepository {
 		return fmt.Errorf("cannot convert SopsSecret with source kind %q to v1alpha1 (only %q is representable)",
 			src.Spec.Source.SourceRef.Kind, v1alpha2.SourceKindGitRepository)
+	}
+	if src.Spec.File != nil {
+		return fmt.Errorf("cannot convert SopsSecret with spec.file to v1alpha1 (only spec.data is representable)")
 	}
 	dst.ObjectMeta = src.ObjectMeta
 	dst.Spec = SopsSecretSpec{
