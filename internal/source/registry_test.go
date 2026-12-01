@@ -2,7 +2,10 @@ package source
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -66,5 +69,56 @@ func TestForgetEvictsEntry(t *testing.T) {
 	_, _, err = r.Read(key, "whatever")
 	if err == nil || !strings.Contains(err.Error(), "no cache for") {
 		t.Fatalf("expected 'no cache for' after Forget, got %v", err)
+	}
+}
+
+// TestEnsureCachedUsesRotatedCredentials is a regression test for #109:
+// when only the auth credentials of a GitRepository change (same
+// URL/Branch/Revision, so the same cache dir), the next fetch must use the
+// new credentials instead of those captured by the first Repo.
+func TestEnsureCachedUsesRotatedCredentials(t *testing.T) {
+	var (
+		mu        sync.Mutex
+		passwords []string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		_, pw, ok := req.BasicAuth()
+		mu.Lock()
+		if ok {
+			passwords = append(passwords, pw)
+		}
+		mu.Unlock()
+		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	r := NewRegistry()
+	key := client.ObjectKey{Namespace: "x", Name: "y"}
+	root := t.TempDir()
+	cfg := func(pw string) git.Config {
+		return git.Config{
+			URL:       srv.URL + "/repo.git",
+			Branch:    "main",
+			CacheRoot: root,
+			Auth:      git.Auth{Basic: &git.BasicAuth{Username: "u", Password: pw}},
+		}
+	}
+	oldCfg, newCfg := cfg("old-token"), cfg("new-token")
+
+	if _, err := r.EnsureCached(context.Background(), key, oldCfg); err == nil {
+		t.Fatal("expected fetch failure against 401 server")
+	}
+	if _, err := r.EnsureCached(context.Background(), key, newCfg); err == nil {
+		t.Fatal("expected fetch failure against 401 server")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(passwords) == 0 {
+		t.Fatal("server never received basic-auth credentials")
+	}
+	if last := passwords[len(passwords)-1]; last != "new-token" {
+		t.Fatalf("second EnsureCached authenticated with %q, want %q (all: %v)", last, "new-token", passwords)
 	}
 }

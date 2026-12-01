@@ -48,6 +48,8 @@ func NewRegistry() *Registry {
 // EnsureCached updates the cache for the GitRepository identified by key
 // and returns the resolved commit SHA. If the effective cache directory
 // has changed (e.g. URL/Branch/Revision edited), the old entry is evicted.
+// When only the credentials changed, the entry and its cache directory are
+// kept but the fetch uses the new credentials.
 func (r *Registry) EnsureCached(ctx context.Context, key client.ObjectKey, cfg git.Config) (_ string, retErr error) {
 	start := time.Now()
 	defer func() {
@@ -76,6 +78,12 @@ func (r *Registry) EnsureCached(ctx context.Context, key client.ObjectKey, cfg g
 
 	e.rw.Lock()
 	defer e.rw.Unlock()
+
+	// Always fetch with the Repo built from the current cfg. The cache dir
+	// only encodes URL/Branch/Revision, so an existing entry may still hold
+	// a Repo carrying stale credentials (e.g. after the auth Secret was
+	// rotated). The on-disk cache stays valid; only the auth changes.
+	e.repo = repo
 
 	sha, err := e.repo.EnsureCloned(ctx)
 	if err != nil {
