@@ -16,7 +16,7 @@ jobs:
   e2e:
     name: e2e (kind + cert-manager)
     # Dedicated kind-only runners provisioned in #43. Select them by the
-    # shared `kind-testing-labda` label rather than by machine name, so
+    # shared `kind-testing-labul` label rather than by machine name, so
     # either kind-testing-runner-1 or -2 can pick a job up.
     #
     # This used to say `[self-hosted, kind-testing-runner-1]`, described as
@@ -27,7 +27,7 @@ jobs:
     # includes the PR number, so different PRs run concurrently by design.
     # In practice four runs queued behind one busy machine while the other
     # sat idle.
-    runs-on: [self-hosted, kind-testing-labda]
+    runs-on: [self-hosted, kind-testing-labul]
     timeout-minutes: 40
     permissions:
       contents: read
